@@ -1,6 +1,6 @@
 # Anim8or Render and .an8 Tools
 
-# Stoopid Ass Copilot Description I'll replace someday:
+**Stoopid Ass Copilot Description I'll replace someday:**
 This Blender extension includes the Anim8or render engine and `.an8` import and export.
 
 If upgrading from separate add-ons, first disable **Anim8or (.an8) Format** in
