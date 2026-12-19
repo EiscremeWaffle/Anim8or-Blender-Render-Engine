@@ -1,0 +1,17 @@
+schema_version = "1.0.0"
+
+id = "anim8or_render"
+version = "2.4.6"
+name = "Anim8or Render and .an8 Tools"
+tagline = "Anim8or OpenGL lighting and .an8 import/export"
+maintainer = "EiscremeWaffle"
+type = "add-on"
+
+tags = ["Render", "Import-Export"]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Import/export .an8 files and their textures from/to disk"
