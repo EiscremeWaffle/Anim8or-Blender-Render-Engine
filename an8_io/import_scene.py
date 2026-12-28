@@ -121,8 +121,12 @@ class SceneImporter:
 
     def run(self, scene_chunks, root):
         fps = None
+        self.ambient_intensity = None
         env = root.get("environment")
         if env is not None:
+            lighting = env.get("lighting")
+            if lighting is not None:
+                self.ambient_intensity = lighting.value("ambientintensity")
             rate = env.value("framerate")
             if isinstance(rate, (int, float)) and rate > 0:
                 fps = int(round(rate))
@@ -174,7 +178,15 @@ class SceneImporter:
         bg = chunk.get("background")
         rgb = bg.values if bg is not None and len(bg.values) >= 3 else DEFAULT_BACKGROUND
         settings.background_color = [min(max(_float(c), 0.0), 255.0) / 255.0 for c in rgb[:3]]
+        if isinstance(self.ambient_intensity, (int, float)):
+            level = min(max(self.ambient_intensity, 0.0), 1.0)
+            settings.ambient_color = (level, level, level)
         fog = chunk.get("fog")
+        bias = chunk.value("shadowbias")
+        if isinstance(bias, (int, float)) and bias > 0:
+            settings.ray_bias = bias * self.scale
+        # Blender's dither adds noise that Anim8or's 8-bit output does not have.
+        bl_scene.render.dither_intensity = 0.0
         settings.use_fog = fog is not None
         if fog is not None:
             color = fog.get("color")
@@ -394,6 +406,19 @@ class SceneImporter:
             if isinstance(outer, (int, float)):
                 settings.outer_radius = outer * self.scale
             settings.soft_shadows = c.get("soft") is not None
+            # Defaults from Anim8or's light constructor (0x53e0c0).
+            settings.shadow_darkness = min(max(_float(c.value("percentshadow"), 70.0), 0.0),
+                                           100.0) / 100.0
+            size = _float(c.value("softsize"), 0.0)
+            settings.soft_size = size if kind == 'SUN' else size * self.scale
+            settings.min_samples = int(_float(c.value("minsamples"), 3))
+            settings.max_samples = int(_float(c.value("maxsamples"), 12))
+            if kind != 'SUN':
+                settings.offline_falloff = True
+                if not isinstance(inner, (int, float)):
+                    settings.inner_radius = 500.0 * self.scale
+                if not isinstance(outer, (int, float)):
+                    settings.outer_radius = 5000.0 * self.scale
         return bpy.data.objects.new(name, light)
 
     def _transform(self, ob, c, fix):

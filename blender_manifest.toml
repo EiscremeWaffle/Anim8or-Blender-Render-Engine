@@ -1,9 +1,9 @@
 schema_version = "1.0.0"
 
 id = "anim8or_render"
-version = "2.4.6"
+version = "2.7.5"
 name = "Anim8or Render and .an8 Tools"
-tagline = "Anim8or OpenGL lighting and .an8 import/export"
+tagline = "Anim8or render modes and .an8 import/export"
 maintainer = "EiscremeWaffle"
 type = "add-on"
 

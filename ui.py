@@ -114,6 +114,30 @@ class RENDER_PT_anim8or_lighting(_Anim8orPanel, bpy.types.Panel):
         layout.use_property_split = True
         layout.prop(s, "lighting_model")
         layout.prop(s, "use_default_light")
+        if s.lighting_model in {'SCANLINE', 'ART'}:
+            col = layout.column()
+            col.label(text="Viewport shows the Viewport Shader", icon='INFO')
+            col.prop(s, "use_shadows")
+            col.prop(s, "ray_bias")
+            col.prop(s, "local_viewer")
+            col.prop(s, "max_depth")
+            if s.lighting_model == 'SCANLINE':
+                col.prop(s, "scanline_antialias")
+                sub = col.column()
+                sub.active = s.scanline_antialias
+                sub.prop(s, "aa_filter")
+            else:
+                col.prop(s, "art_antialias")
+                sub = col.column()
+                sub.active = s.art_antialias
+                sub.prop(s, "art_samples")
+                sub.prop(s, "art_sampler")
+                col.prop(s, "ambient_occlusion")
+                sub = col.column()
+                sub.active = s.ambient_occlusion
+                sub.prop(s, "ao_samples")
+                sub.prop(s, "ao_min")
+            return
         layout.prop(s, "use_shadows")
         if s.use_shadows and s.lighting_model == 'OPENGL':
             layout.label(text="Shadows use the Viewport Shader model", icon='INFO')
@@ -130,12 +154,18 @@ class RENDER_PT_anim8or_output(_Anim8orPanel, bpy.types.Panel):
         scene = context.scene
         layout = self.layout
         layout.use_property_split = True
+        if scene.anim8or.lighting_model in {'SCANLINE', 'ART'}:
+            self._view_warning(layout, scene)
+            return
         layout.prop(scene.anim8or, "samples")
         sub = layout.column()
         image = scene.render.image_settings
         sub.active = (scene.anim8or.samples == '1' and image.file_format == 'PNG'
                       and image.color_depth == '8')
         sub.prop(scene.anim8or, "byte_conversion")
+        self._view_warning(layout, scene)
+
+    def _view_warning(self, layout, scene):
         vs = scene.view_settings
         if vs.view_transform != 'Standard' or vs.look != 'None':
             box = layout.box()
@@ -182,6 +212,28 @@ class MATERIAL_PT_anim8or_surface(_Anim8orPanel, bpy.types.Panel):
         _color_row(col, s, "emissive_color", "emissive_factor", "Emissive")
         col.separator()
         col.prop(s, "alpha")
+        col.separator()
+        col.label(text="Scanline / ART maps")
+        for texture, flip, amount in (("environment_texture", "flip_environment",
+                                       "environment_amount"),
+                                      ("bump_texture", "flip_bump", "bump_strength"),
+                                      ("normal_texture", "flip_normal", None)):
+            col.template_ID(s, texture, new="image.new", open="image.open")
+            sub = col.column()
+            sub.active = getattr(s, texture) is not None
+            if amount:
+                sub.prop(s, amount)
+            sub.prop(s, flip)
+        col.separator()
+        col.prop(s, "art_class")
+        sub = col.column()
+        sub.active = s.art_class != 'AUTO'
+        if s.art_class == 'DIELECTRIC':
+            sub.prop(s, "ior")
+            sub.prop(s, "unit_distance")
+        else:
+            sub.prop(s, "reflectivity")
+            sub.prop(s, "ior")
         col.prop(mat, "use_backface_culling")
 
 
@@ -212,12 +264,18 @@ class DATA_PT_anim8or_light(_Anim8orPanel, bpy.types.Panel):
             sub.active = s.use_falloff
             sub.prop(s, "inner_radius")
             sub.prop(s, "outer_radius")
+            col.prop(s, "offline_falloff")
         col.separator()
         col.prop(light, "use_shadow", text="Cast Shadows")
         sub = col.column()
         sub.active = light.use_shadow
         sub.prop(s, "soft_shadows")
         sub.prop(s, "shadow_bias")
+        sub.prop(s, "shadow_darkness")
+        sub.prop(s, "soft_size")
+        row = sub.row(align=True)
+        row.prop(s, "min_samples")
+        row.prop(s, "max_samples")
 
 
 classes = (

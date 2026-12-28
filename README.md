@@ -1,6 +1,5 @@
 # Anim8or Render and .an8 Tools
 
-**Stoopid Ass Copilot Description I'll replace someday:**
 This Blender extension includes the Anim8or render engine and `.an8` import and export.
 
 If upgrading from separate add-ons, first disable **Anim8or (.an8) Format** in
@@ -83,3 +82,49 @@ only while their normals stay within that angle, so morphs can create or remove
 creases. Explicit sharp edges from the file always split. Reimport existing
 .an8 files to apply this.
 Reimport existing sphere primitives to apply geometry changes.
+
+## Scanline and ART render modes (2.5.0)
+
+Choose **Scanline** or **ART Ray Tracer** under **Anim8or Lighting > Lighting
+Model**. Both are final-render modes that run on the CPU; the viewport keeps
+showing the Viewport Shader. The lighting, shadow and filter formulas follow a
+static analysis of Anim8or.exe. The images have not been compared with renders
+from Anim8or.
+
+- Turn on **Shadows** to get ray traced shadows from lights with Cast Shadows.
+  Soft size and sample counts are in the light's Anim8or panel, as is Darkness,
+  which affects Scanline only: ART shadows block a light completely.
+- Scanline has Anim8or's four anti-aliasing filters.
+- ART has samples per pixel, four sampling methods, ambient occlusion, and a
+  per-material class (reflective or transparent) with Kr and IOR.
+
+Not handled: cube maps, area lights, per-element
+"receive shadows", ART Fast AA, and import of the ART material attributes.
+Default ART transparency, ambient occlusion, fog and the default Scanline
+filter are approximations.
+
+Reimport .an8 files to pick up shadow settings, light radii and the scene's
+shadow bias.
+
+## Maps in Scanline and ART (2.6.0)
+
+Environment (sphere map), bump and normal maps are set in the material's
+Anim8or Surface panel with **Use Anim8or Material** on, or by reimporting the
+.an8 file. The bump conversion and the way maps change the lighting follow
+Anim8or.exe. The direction of bumps and of the environment map's rotation are
+inferred, so compare them with Anim8or and use the flip options or a negative
+bump strength if needed. ART applies the maps the same way as Scanline, which
+is an assumption. These maps do not appear in the viewport.
+
+## Dielectric material (2.7.0)
+
+ART renders materials with `class` "dielectric" as tinted glass, using their IOR
+and UnitDistance. Reimport the .an8 file, or set **ART Class** on the material.
+An internal reflection limit comes from **Max Depth**.
+
+## Comparing with Anim8or (2.7.4)
+
+Random sample patterns give different noise in every program. For a comparison,
+set both to **Regular** sampling with 16 samples, turn **Fast AA** off in Anim8or,
+set the same resolution, and set Blender's **Dither** to 0 (Output > Post
+Processing; importing an .an8 file does this).

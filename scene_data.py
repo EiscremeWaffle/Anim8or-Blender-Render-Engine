@@ -402,19 +402,23 @@ def _source_smooth_angle(obj):
     return None
 
 
-def build_mesh_batches(obj):
+def mesh_arrays(obj):
+    """Triangles of an evaluated object as (positions, normals, uvs, material indices) per corner.
+
+    Returns None if the object has no mesh; the arrays are empty if it has no faces.
+    """
     try:
         me = obj.to_mesh()
     except RuntimeError:
         return None
     if me is None:
         return None
-    data_name = obj.data.name if obj.data is not None else ""
     try:
         me.calc_loop_triangles()
         ntri = len(me.loop_triangles)
         if ntri == 0:
-            return MeshBatches([], None, None, data_name)
+            return (np.zeros((0, 3), np.float32), np.zeros((0, 3), np.float32),
+                    np.zeros((0, 2), np.float32), np.zeros(0, np.int32))
         tri_loops = np.empty(ntri * 3, np.int32)
         me.loop_triangles.foreach_get("loops", tri_loops)
         tri_mat = np.empty(ntri, np.int32)
@@ -442,19 +446,30 @@ def build_mesh_batches(obj):
         pos = co[loop_vert[tri_loops]]
         nor = normals[tri_loops]
         uv = uvs[tri_loops]
-        corner_mat = np.repeat(tri_mat, 3)
-        parts = []
-        for mi in np.unique(tri_mat):
-            sel = corner_mat == mi
-            n = int(sel.sum())
-            vbo = gpu.types.GPUVertBuf(_vert_format(), n)
-            vbo.attr_fill("pos", np.ascontiguousarray(pos[sel]))
-            vbo.attr_fill("nor", np.ascontiguousarray(nor[sel]))
-            vbo.attr_fill("uv", np.ascontiguousarray(uv[sel]))
-            parts.append((int(mi), gpu.types.GPUBatch(type='TRIS', buf=vbo)))
-        return MeshBatches(parts, Vector(co.min(axis=0)), Vector(co.max(axis=0)), data_name)
+        return pos, nor, uv, tri_mat
     finally:
         obj.to_mesh_clear()
+
+
+def build_mesh_batches(obj):
+    arrays = mesh_arrays(obj)
+    if arrays is None:
+        return None
+    pos, nor, uv, tri_mat = arrays
+    data_name = obj.data.name if obj.data is not None else ""
+    if not len(tri_mat):
+        return MeshBatches([], None, None, data_name)
+    corner_mat = np.repeat(tri_mat, 3)
+    parts = []
+    for mi in np.unique(tri_mat):
+        sel = corner_mat == mi
+        n = int(sel.sum())
+        vbo = gpu.types.GPUVertBuf(_vert_format(), n)
+        vbo.attr_fill("pos", np.ascontiguousarray(pos[sel]))
+        vbo.attr_fill("nor", np.ascontiguousarray(nor[sel]))
+        vbo.attr_fill("uv", np.ascontiguousarray(uv[sel]))
+        parts.append((int(mi), gpu.types.GPUBatch(type='TRIS', buf=vbo)))
+    return MeshBatches(parts, Vector(pos.min(axis=0)), Vector(pos.max(axis=0)), data_name)
 
 
 # ---------------------------------------------------------------------------
@@ -477,7 +492,8 @@ class LightInfo:
 
     __slots__ = ("type", "position", "direction", "gl_direction", "ambient", "diffuse", "specular",
                  "attenuation", "falloff_a", "falloff_b",
-                 "falloff", "inner", "outer", "shadow", "soft", "bias", "spot_angle")
+                 "falloff", "inner", "outer", "shadow", "soft", "bias", "spot_angle",
+                 "offline_falloff", "darkness", "softsize", "min_samples", "max_samples")
 
     def __init__(self):
         self.type = 1  # 1 infinite, 2 local, 3 spot
@@ -497,6 +513,11 @@ class LightInfo:
         self.soft = True
         self.bias = 1.5
         self.spot_angle = math.pi / 2
+        self.offline_falloff = False
+        self.darkness = 0.7
+        self.softsize = 0.0
+        self.min_samples = 3
+        self.max_samples = 12
 
 
 class Frame:
@@ -545,6 +566,11 @@ def light_from_object(obj, matrix):
         info.outer = s.outer_radius
         info.soft = s.soft_shadows
         info.bias = s.shadow_bias
+        info.offline_falloff = s.offline_falloff and info.type != 1
+        info.darkness = s.shadow_darkness
+        info.softsize = s.soft_size
+        info.min_samples = s.min_samples
+        info.max_samples = s.max_samples
     info.shadow = light.use_shadow
     return info
 

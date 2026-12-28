@@ -579,6 +579,7 @@ class An8Importer:
 
     def _build_material(self, name, chunk):
         mat = bpy.data.materials.new(name)
+        self._store_art_class(mat, chunk)
         if bpy.app.version < (5, 0, 0):
             mat.use_nodes = True
         nt = mat.node_tree
@@ -696,6 +697,22 @@ class An8Importer:
         self._store_anim8or_settings(mat, surf, tex_slots)
         return mat
 
+    def _store_art_class(self, mat, chunk):
+        """Read the material attributes that select an ART material (dielectric only so far)."""
+        s = getattr(mat, "anim8or", None)
+        if chunk is None or s is None or not hasattr(s, "unit_distance"):
+            return
+        # attribute { "name" type value }
+        attributes = {a.values[0]: a.values[2] for a in chunk.get_all("attribute")
+                      if len(a.values) >= 3}
+        if attributes.get("class") != "dielectric":
+            return
+        s.art_class = 'DIELECTRIC'
+        # Anim8or limits IOR to 1..3 and Unit Distance to 0.001..10000.
+        s.ior = min(max(_float(attributes.get("IOR"), 1.3), 1.0), 3.0)
+        unit = min(max(_float(attributes.get("UnitDistance"), 10.0), 0.001), 10000.0)
+        s.unit_distance = unit * self.scale
+
     def _store_anim8or_settings(self, mat, surf, tex_slots):
         """Keep the exact Anim8or surface values when the Anim8or Render Engine extension is installed."""
         s = getattr(mat, "anim8or", None)
@@ -720,6 +737,8 @@ class An8Importer:
             return True
 
         has_ambient = color("ambient", "ambient_color", "ambient_factor", 0.3)
+        if not has_ambient:
+            s.ambient_factor = 0.0      # omitted means zero, as for the other components
         if not color("diffuse", "diffuse_color", "diffuse_factor", 0.7):
             # Anim8or omits zero-factor components; keep the surface color for the ambient lock.
             s.diffuse_factor = 0.0
@@ -745,6 +764,24 @@ class An8Importer:
             s.use_texture_alpha = params is not None and params.value("alphamode") == "final"
         if "transparency" in tex_slots and s.diffuse_texture is not None:
             s.use_texture_alpha = True
+        for kind, prefix in (("environment", "environment"), ("bumpmap", "bump"),
+                             ("normalmap", "normal")):
+            if kind not in tex_slots or not hasattr(s, prefix + "_texture"):
+                continue
+            tex_name, params = tex_slots[kind]
+            img, invert = self._image(tex_name)
+            if img is None:
+                continue
+            if prefix != "environment":
+                img.colorspace_settings.is_data = True
+            setattr(s, prefix + "_texture", img)
+            setattr(s, "flip_" + prefix, invert)
+            percent = params.value("percent") if params is not None else None
+            amount = _float(percent, 100.0) / 100.0
+            if prefix == "bump":
+                s.bump_strength = max(-1.0, min(1.0, amount))
+            elif prefix == "environment":
+                s.environment_amount = max(0.0, min(1.0, amount))
         s.use_settings = True
 
     @staticmethod

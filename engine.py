@@ -2,7 +2,7 @@ import bpy
 import gpu
 import numpy as np
 
-from . import scene_data
+from . import offline, scene_data
 from .renderer import Renderer, ViewInfo
 
 ENGINE_ID = "ANIM8OR"
@@ -64,6 +64,18 @@ class Anim8orRenderEngine(bpy.types.RenderEngine):
         view_matrix = camera.matrix_world.normalized().inverted()
         is_ortho = camera.type == 'CAMERA' and camera.data.type == 'ORTHO'
 
+        if settings.lighting_model in {'SCANLINE', 'ART'}:
+            self.update_stats("", "Anim8or: preparing scene")
+
+            def progress(fraction):
+                self.update_progress(fraction)
+                return not self.test_break()
+
+            px = offline.render(depsgraph, view_matrix, projection, width, height, progress)
+            if px is not None:
+                self._write_result(px, width, height, r.film_transparent)
+            return
+
         ss = int(settings.samples)
         while ss > 1 and max(width, height) * ss > MAX_TEXTURE:
             ss -= 1
@@ -88,8 +100,12 @@ class Anim8orRenderEngine(bpy.types.RenderEngine):
 
         if ss > 1:
             px = px.reshape(height, ss, width, ss, 4).mean(axis=(1, 3))
+        self._write_result(px, width, height, r.film_transparent)
+
+    def _write_result(self, px, width, height, transparent):
+        """Store premultiplied display values as Blender's linear render result."""
         alpha = px[..., 3:4]
-        if r.film_transparent:
+        if transparent:
             straight = np.divide(px[..., :3], alpha, out=np.zeros_like(px[..., :3]), where=alpha > 0.0)
             px[..., :3] = display_to_linear(straight) * alpha
         else:

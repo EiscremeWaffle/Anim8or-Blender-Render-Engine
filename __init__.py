@@ -6,8 +6,10 @@ import sys
 # Blender can discard the package after a failed enable while keeping its submodules.
 if not globals().get("__addon_enabled__", False):
     for _name in (
-        "properties", "shaders", "scene_data", "renderer", "engine", "ui",
-        "an8_io.an8_format", "an8_io.import_an8", "an8_io.export_an8", "an8_io",
+        "properties", "shaders", "scene_data", "an8_trace", "offline", "renderer", "engine", "ui",
+        "an8_io.an8_format", "an8_io.import_an8", "an8_io.import_scene",
+        "an8_io.import_figure", "an8_io.export_an8",
+        "an8_io",
     ):
         _module = sys.modules.get(f"{__name__}.{_name}")
         if _module is not None:

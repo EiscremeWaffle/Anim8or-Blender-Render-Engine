@@ -60,6 +60,34 @@ class AN8R_MaterialSettings(bpy.types.PropertyGroup):
     use_texture_alpha: BoolProperty(name="Use Texture Alpha",
                                     description="Multiply the opacity by the texture's alpha channel",
                                     default=False)
+    environment_texture: PointerProperty(name="Environment Map", type=bpy.types.Image,
+                                         description="Sphere map (Scanline and ART)")
+    environment_amount: FloatProperty(name="Environment Amount", min=0.0, max=1.0, default=1.0,
+                                      subtype='FACTOR')
+    bump_texture: PointerProperty(name="Bump Map", type=bpy.types.Image,
+                                  description="Height image (Scanline and ART)")
+    bump_strength: FloatProperty(name="Bump Strength", min=-1.0, max=1.0, default=1.0,
+                                 description="Anim8or's bump map percent / 100")
+    normal_texture: PointerProperty(name="Normal Map", type=bpy.types.Image,
+                                    description="Tangent-space normal map (Scanline and ART)")
+    flip_environment: BoolProperty(name="Flip Environment Vertically", default=False)
+    flip_bump: BoolProperty(name="Flip Bump Vertically", default=False)
+    flip_normal: BoolProperty(name="Flip Normal Map Vertically", default=False)
+    art_class: EnumProperty(
+        name="ART Class", description="Anim8or's material 'class' attribute (ART mode only)",
+        items=[('AUTO', "Default", "Opaque or straight-through transparency"),
+               ('REFLECTIVE', "Reflective", "Adds mirror reflection"),
+               ('TRANSPARENT', "Transparent", "Refracts, and can reflect"),
+               ('DIELECTRIC', "Dielectric", "Tinted glass: highlights, reflection and refraction")],
+        default='AUTO')
+    reflectivity: FloatProperty(name="Kr", description="Mirror reflection strength (ART mode only)",
+                                min=0.0, max=1.0, default=0.3, subtype='FACTOR')
+    unit_distance: FloatProperty(name="Unit Distance", min=0.0001, soft_max=100.0, default=10.0,
+                                 subtype='DISTANCE',
+                                 description="Dielectric: distance through the glass that tints "
+                                             "light by the diffuse color once")
+    ior: FloatProperty(name="IOR", description="Index of refraction (ART mode only)",
+                       min=1.0, max=3.0, default=1.3)
 
 
 class AN8R_LightSettings(bpy.types.PropertyGroup):
@@ -75,6 +103,17 @@ class AN8R_LightSettings(bpy.types.PropertyGroup):
     soft_shadows: BoolProperty(name="Soft Shadows", description="Filter shadow edges", default=True)
     shadow_bias: FloatProperty(name="Shadow Bias", description="Offset to prevent shadow acne, in shadow-map texels",
                                min=0.0, soft_max=10.0, default=1.5)
+    offline_falloff: BoolProperty(name="Falloff in Scanline/ART", default=False,
+                                  description="Use the radii in Scanline and ART renders, "
+                                              "like Anim8or does")
+    shadow_darkness: FloatProperty(name="Shadow Darkness", min=0.0, max=1.0, default=0.7,
+                                   subtype='FACTOR',
+                                   description="Anim8or's percent shadow (Scanline only, as in Anim8or)")
+    soft_size: FloatProperty(name="Soft Size", min=0.0, soft_max=30.0, default=0.0,
+                             description="Scanline/ART soft shadows: light radius, or angle in "
+                                         "degrees for Sun lights. 0 gives hard shadows")
+    min_samples: IntProperty(name="Min Samples", min=1, max=16, default=3)
+    max_samples: IntProperty(name="Max Samples", min=1, max=64, default=12)
 
 
 class AN8R_SceneSettings(bpy.types.PropertyGroup):
@@ -86,6 +125,8 @@ class AN8R_SceneSettings(bpy.types.PropertyGroup):
              "using interpolated vertex lighting"),
             ('VIEWPORT', "Viewport Shader", "Evaluate Anim8or's shader lighting per pixel, "
              "including the Brilliance setting"),
+            ('SCANLINE', "Scanline", "Anim8or's Scanline renderer (final render, CPU)"),
+            ('ART', "ART Ray Tracer", "Anim8or's ART renderer (final render, CPU)"),
         ],
         default='VIEWPORT',
     )
@@ -117,6 +158,31 @@ class AN8R_SceneSettings(bpy.types.PropertyGroup):
         items=[('1', "Off", ""), ('2', "2x2", ""), ('3', "3x3", ""), ('4', "4x4", "")],
         default='1',
     )
+    scanline_antialias: BoolProperty(name="Anti-Aliased", default=True,
+                                     description="4x4 samples per pixel with a filter")
+    aa_filter: EnumProperty(
+        name="Filter",
+        items=[('BICUBIC', "Bicubic, 3 x 3 support", ""), ('PYRAMID2', "Pyramid, 2 x 2 support", ""),
+               ('PYRAMID15', "Pyramid, 1.5 x 1.5 support", ""), ('BOX', "Box", "")],
+        default='BICUBIC')
+    local_viewer: BoolProperty(name="Local Viewer", default=True,
+                               description="Compute highlights from the direction to the camera")
+    art_antialias: BoolProperty(name="Anti-Aliased", default=True)
+    art_samples: IntProperty(name="Samples per Pixel", min=1, max=256, default=16,
+                             description="Rounded to a square number (4, 9, 16, ...)")
+    art_sampler: EnumProperty(
+        name="Sampling Method",
+        items=[('REGULAR', "Regular", ""), ('JITTERED', "Jittered", ""), ('RANDOM', "Random", ""),
+               ('MULTIJITTERED', "Multi-Jittered", "")],
+        default='MULTIJITTERED')
+    ambient_occlusion: BoolProperty(name="Ambient Occlusion", default=False)
+    ao_samples: IntProperty(name="Occlusion Samples", min=1, max=256, default=16)
+    ao_min: FloatProperty(name="Minimum Ambient", min=0.0, max=1.0, default=0.0, subtype='FACTOR')
+    max_depth: IntProperty(name="Max Depth", min=1, max=32, default=8,
+                           description="Limit for transparency, reflection and refraction rays")
+    ray_bias: FloatProperty(name="Ray Bias", min=0.000001, soft_max=1.0, default=0.001,
+                            precision=5, subtype='DISTANCE',
+                            description="Anim8or's shadow bias: offset for secondary rays")
     byte_conversion: EnumProperty(
         name="8-bit Conversion",
         description="How final 8-bit PNG renders without anti-aliasing convert colors to bytes",
