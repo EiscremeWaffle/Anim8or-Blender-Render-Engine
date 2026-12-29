@@ -165,7 +165,7 @@ class AN8R_SceneSettings(bpy.types.PropertyGroup):
         items=[('BICUBIC', "Bicubic, 3 x 3 support", ""), ('PYRAMID2', "Pyramid, 2 x 2 support", ""),
                ('PYRAMID15', "Pyramid, 1.5 x 1.5 support", ""), ('BOX', "Box", "")],
         default='BICUBIC')
-    local_viewer: BoolProperty(name="Local Viewer", default=True,
+    local_viewer: BoolProperty(name="Local Viewer", default=False,
                                description="Compute highlights from the direction to the camera")
     art_antialias: BoolProperty(name="Anti-Aliased", default=True)
     art_samples: IntProperty(name="Samples per Pixel", min=1, max=256, default=16,
@@ -173,7 +173,8 @@ class AN8R_SceneSettings(bpy.types.PropertyGroup):
     art_sampler: EnumProperty(
         name="Sampling Method",
         items=[('REGULAR', "Regular", ""), ('JITTERED', "Jittered", ""), ('RANDOM', "Random", ""),
-               ('MULTIJITTERED', "Multi-Jittered", "")],
+               ('MULTIJITTERED', "Multi-Jittered",
+                "Anim8or's own sample positions. Compare with Fast AA off in Anim8or")],
         default='MULTIJITTERED')
     ambient_occlusion: BoolProperty(name="Ambient Occlusion", default=False)
     ao_samples: IntProperty(name="Occlusion Samples", min=1, max=256, default=16)

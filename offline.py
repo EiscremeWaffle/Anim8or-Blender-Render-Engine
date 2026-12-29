@@ -107,7 +107,7 @@ def _light(info):
 
 
 def collect(depsgraph, use_default_light):
-    positions, normals, uvs, ids = [], [], [], []
+    positions, normals, uvs, ids, tangents = [], [], [], [], []
     materials, material_index, textures, meshes, lights = [], {}, {}, {}, []
     for inst in depsgraph.object_instances:
         obj = inst.instance_object if inst.is_instance else inst.object
@@ -124,6 +124,11 @@ def collect(depsgraph, use_default_light):
         if arrays is None or not len(arrays[3]):
             continue
         pos, nor, uv, tri_mat = arrays
+        # Taken before the object transform on purpose: see an8_trace.perturb_normals.
+        own_normals = nor.reshape(-1, 3, 3).astype(np.float64)
+        own = np.cross(own_normals, an8_trace._corner_tangents(
+            pos.reshape(-1, 3, 3).astype(np.float64), own_normals,
+            uv.reshape(-1, 3, 2).astype(np.float64))[0])
         matrix = np.array(inst.matrix_world, np.float64)
         linear = matrix[:3, :3]
         world = pos.astype(np.float64) @ linear.T + matrix[:3, 3]
@@ -133,6 +138,7 @@ def collect(depsgraph, use_default_light):
         uv = uv.reshape(-1, 3, 2)
         if np.linalg.det(linear) < 0.0:     # keep the front face on the same side
             world, world_normals, uv = world[:, ::-1], world_normals[:, ::-1], uv[:, ::-1]
+            own = own[:, ::-1]
         slots = obj.material_slots
         local = np.zeros(len(tri_mat), np.int64)
         for mi in np.unique(tri_mat):
@@ -146,6 +152,7 @@ def collect(depsgraph, use_default_light):
         positions.append(world)
         normals.append(world_normals)
         uvs.append(uv)
+        tangents.append(own)
         ids.append(local)
     if not lights and use_default_light:
         lights = scene_data.default_lights()
@@ -156,7 +163,8 @@ def collect(depsgraph, use_default_light):
     pos = join(positions, (0, 3, 3))
     return an8_trace.Scene(pos, join(normals, (0, 3, 3)), join(uvs, (0, 3, 2)),
                            join(ids, (0,)).astype(np.int64), materials,
-                           [_light(info) for info in lights], BVHIntersector(pos))
+                           [_light(info) for info in lights], BVHIntersector(pos),
+                           join(tangents, (0, 3, 3)))
 
 
 def render(depsgraph, view_matrix, projection_matrix, width, height, progress):

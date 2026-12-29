@@ -119,9 +119,9 @@ class RENDER_PT_anim8or_lighting(_Anim8orPanel, bpy.types.Panel):
             col.label(text="Viewport shows the Viewport Shader", icon='INFO')
             col.prop(s, "use_shadows")
             col.prop(s, "ray_bias")
-            col.prop(s, "local_viewer")
             col.prop(s, "max_depth")
             if s.lighting_model == 'SCANLINE':
+                col.prop(s, "local_viewer")
                 col.prop(s, "scanline_antialias")
                 sub = col.column()
                 sub.active = s.scanline_antialias

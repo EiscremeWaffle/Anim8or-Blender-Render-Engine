@@ -128,3 +128,10 @@ Random sample patterns give different noise in every program. For a comparison,
 set both to **Regular** sampling with 16 samples, turn **Fast AA** off in Anim8or,
 set the same resolution, and set Blender's **Dither** to 0 (Output > Post
 Processing; importing an .an8 file does this).
+
+## Matching Anim8or 1.00 (2.9.0)
+
+ART follows Anim8or 1.00. **Multi-Jittered** uses the same sample positions as
+Anim8or with **Fast AA off** (Fast AA itself is not reproduced). Bump maps follow
+1.00 in not rotating the tangent with the object, so they look turned on rotated
+objects, as they do there. Anim8or 1.01 renders these differently.

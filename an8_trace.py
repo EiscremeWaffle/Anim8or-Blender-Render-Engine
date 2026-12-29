@@ -95,7 +95,27 @@ def bump_scale(percent_fraction, mode):
 
 
 def perturb_normals(material, normals, tangent_u, tangent_v, uv, mode='SCANLINE'):
-    """Apply the bump map and then the normal map (0x567b80)."""
+    """Apply the bump map and then the normal map (0x567b80).
+
+    Scanline builds its frame from ``tangent_u``. ART builds it from ``tangent_v``
+    alone: N x dP/du, which Anim8or 1.00 passes in without the object's rotation
+    (0x4225e0). That is dP/dv, reversed where the texture is mirrored.
+    """
+    if mode == 'ART':
+        t_axis = normalize(tangent_v - normals * dot(normals, tangent_v)[:, None])
+        b_axis = np.cross(normals, t_axis)
+        if material.bump is not None:
+            t = sample_texture(material.bump, uv)
+            scale = bump_scale(material.bump_strength, mode)
+            # Anim8or stores the vertical slope the other way up: 256 - byte.
+            along_t = (2.0 * (256.0 / 255.0 - t[:, 2:3]) - 1.0) * scale
+            along_b = (2.0 * t[:, 1:2] - 1.0) * scale
+            normals = normalize(normals * t[:, 0:1] + t_axis * along_t + b_axis * along_b)
+        if material.normal_map is not None:
+            t = sample_texture(material.normal_map, uv)
+            normals = normalize(normals * t[:, 2:3] - b_axis * (2.0 * t[:, 0:1] - 1.0)
+                                + t_axis * (2.0 * t[:, 1:2] - 1.0))
+        return normals
     u = normalize(tangent_u - normals * dot(normals, tangent_u)[:, None])
     # Anim8or derives the other axis from the normal, so mirrored texture coordinates
     # do not turn it around. ``tangent_v`` is therefore not used.
@@ -197,7 +217,8 @@ class BruteForce:
 
 
 class Scene:
-    def __init__(self, positions, normals, uvs, material_ids, materials, lights, intersector=None):
+    def __init__(self, positions, normals, uvs, material_ids, materials, lights, intersector=None,
+                 object_tangents=None):
         self.positions = np.asarray(positions, np.float64).reshape(-1, 3, 3)
         self.normals = np.asarray(normals, np.float64).reshape(-1, 3, 3)
         self.uvs = np.asarray(uvs, np.float64).reshape(-1, 3, 2)
@@ -211,6 +232,9 @@ class Scene:
         self.tangents = None
         if any(m.bump is not None or m.normal_map is not None for m in self.materials):
             self.tangents = _corner_tangents(self.positions, self.normals, self.uvs)
+        # ART's tangent N x dP/du, taken in each object's own space.
+        self.object_tangents = (np.cross(self.normals, self.tangents[0])
+                                if object_tangents is None and self.tangents else object_tangents)
 
 
 class Settings:
@@ -221,7 +245,7 @@ class Settings:
         self.transparent = False
         self.shadows = True
         self.bias = 0.001                       # Anim8or scene "shadowbias"
-        self.local_viewer = True
+        self.local_viewer = False
         self.antialias = True
         self.aa_filter = 'BICUBIC'              # Scanline
         self.samples = 16                       # ART, per pixel (Anim8or's default)
@@ -532,7 +556,8 @@ def trace(scene, settings, origins, directions, tmax, rng, camera=None, depth=0,
     weights = _barycentric(scene, tri, origins[hit], d)
     normals = normalize(np.einsum("ij,ijk->ik", weights, scene.normals[tri]))
     uv = np.einsum("ij,ijk->ik", weights, scene.uvs[tri])
-    if settings.local_viewer or camera is None:
+    # A ray tracer always looks along the ray; the option belongs to Scanline.
+    if settings.mode == 'ART' or settings.local_viewer or camera is None:
         view = -d
     else:
         view = np.broadcast_to(-camera.direction, (len(hit), 3))
@@ -543,6 +568,8 @@ def trace(scene, settings, origins, directions, tmax, rng, camera=None, depth=0,
         if material.bump is not None or material.normal_map is not None:
             tangent_u, tangent_v = (np.einsum("ij,ijk->ik", weights[sel], t[tri[sel]])
                                     for t in scene.tangents)
+            if settings.mode == 'ART':
+                tangent_v = np.einsum("ij,ijk->ik", weights[sel], scene.object_tangents[tri[sel]])
             normals[sel] = perturb_normals(material, normals[sel], tangent_u, tangent_v, uv[sel],
                                            settings.mode)
         body, gloss, alpha = _surface(scene, settings, material, points[sel], normals[sel],
@@ -607,6 +634,74 @@ def trace(scene, settings, origins, directions, tmax, rng, camera=None, depth=0,
     return (result, distances) if return_distance else result
 
 
+class Anim8orSampler:
+    """The sample positions of Anim8or's ART camera: multi-jittered, Fast AA off.
+
+    A transcription of 0x420d50, 0x41f3c0, 0x41f540, 0x41f060 and 0x4200d0, set up as
+    the camera sampler is in 0x428ac0.
+    Anim8or seeds its own generator with 1, so the positions repeat in every render.
+    """
+    SETS = 83
+
+    def __init__(self, samples):
+        side = max(1, int(math.sqrt(samples)))
+        self.count = count = side * side
+        self.state = 1
+        step = np.float32(1.0) / np.float32(count)
+        coarse = np.float32(1.0) / np.float32(side)
+
+        def jitter():
+            n = self._next() >> 16
+            n = (n ^ (n << 13)) & 0xffffffff
+            bits = ((n * n * 0x3d73 + 0xc0ae5) * n + 0xd208dd0d) & 0x7fffffff
+            noise = np.float32(bits) * np.float32(9.313226e-10)
+            return ((np.float32(1.0) - noise) * np.float32(0.5) + np.float32(0.5)) * step
+
+        points = np.zeros((self.SETS * count, 2), np.float32)
+        k = 0
+        for _ in range(self.SETS):
+            for row in range(side):
+                for col in range(side):
+                    for_y, for_x = jitter(), jitter()
+                    points[k, 0] = for_x + np.float32(col) * coarse + np.float32(row) * step
+                    points[k, 1] = for_y + np.float32(col) * step + np.float32(row) * coarse
+                    k += 1
+
+        def swap_y(a, b):
+            points[a, 1], points[b, 1] = points[b, 1], points[a, 1]
+
+        for p in range(self.SETS):
+            for i in range(side):
+                start = count * p + i * side
+                for j in range(side):
+                    swap_y(start + j, start + (self._next() >> 16) % side)
+        for p in range(self.SETS):
+            for i in range(side):
+                start = count * p + i
+                for j in range(side):
+                    swap_y(start + j * side, start + ((self._next() >> 16) % side) * side)
+
+        indices = np.tile(np.arange(count), self.SETS)
+        for p in range(self.SETS):
+            base = count * p
+            for i in range(1, count):
+                r = base + (self._next() >> 16) % (i + 1)
+                indices[base + i], indices[r] = indices[r], indices[base + i]
+        self.points, self.indices = points, indices
+
+    def _next(self):
+        self.state = (self.state * 0x41c64e6d + 0x3039) & 0xffffffff
+        return self.state
+
+    def pixels(self, number):
+        """Positions for the next ``number`` pixels, (number, count, 2) in 0..1."""
+        jumps = np.empty(number, np.int64)
+        for i in range(number):         # one set is picked per pixel
+            jumps[i] = ((self._next() >> 16) % self.SETS) * self.count
+        index = self.indices[jumps[:, None] + np.arange(self.count)] + jumps[:, None]
+        return self.points[index].astype(np.float64)
+
+
 def _pixel_offsets(settings, rng, pixels):
     """ART sample positions inside each pixel, (pixels, samples, 2) in 0..1."""
     if not settings.antialias:
@@ -619,15 +714,7 @@ def _pixel_offsets(settings, rng, pixels):
         return np.broadcast_to((grid + 0.5) / side, (pixels, count, 2))
     if settings.sampler == 'RANDOM':
         return rng.random((pixels, count, 2))
-    if settings.sampler == 'JITTERED':
-        return (grid + rng.random((pixels, count, 2))) / side
-    # Multi-jittered: stratified on the coarse grid and on both 1D projections.
-    sub_x = np.argsort(rng.random((pixels, side, side)), axis=2)[:, gx, gy]
-    sub_y = np.argsort(rng.random((pixels, side, side)), axis=2)[:, gy, gx]
-    jitter = rng.random((pixels, count, 2))
-    x = (gx + (sub_x + jitter[..., 0]) / side) / side
-    y = (gy + (sub_y + jitter[..., 1]) / side) / side
-    return np.stack((x, y), axis=2)
+    return (grid + rng.random((pixels, count, 2))) / side          # JITTERED
 
 
 def _trace_positions(scene, settings, camera, xy, width, height, rng, chunk):
@@ -647,6 +734,10 @@ def render(scene, settings, camera, width, height, progress=None, band=16, chunk
     """
     image = np.zeros((height, width, 4), np.float32)
     supersampled = settings.mode == 'SCANLINE' and settings.antialias
+    # One stream of positions for the whole image: rows from the bottom, then columns.
+    exact = None
+    if settings.mode == 'ART' and settings.antialias and settings.sampler == 'MULTIJITTERED':
+        exact = Anim8orSampler(settings.samples)
     kernel = filter_kernel(settings.aa_filter) if supersampled else None
     for y0 in range(0, height, band):
         rows = min(band, height - y0)
@@ -671,7 +762,9 @@ def render(scene, settings, camera, width, height, progress=None, band=16, chunk
         else:
             py, px = np.mgrid[y0:y0 + rows, 0:width]
             base = np.stack((px, py), axis=2).reshape(-1, 1, 2).astype(np.float64)
-            if settings.mode == 'ART':
+            if exact is not None:
+                offsets = exact.pixels(len(base))
+            elif settings.mode == 'ART':
                 offsets = _pixel_offsets(settings, rng, len(base))
             else:
                 offsets = np.full((len(base), 1, 2), 0.5)
