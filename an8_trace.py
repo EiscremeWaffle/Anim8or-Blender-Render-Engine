@@ -746,8 +746,9 @@ def render(scene, settings, camera, width, height, progress=None, band=16, chunk
             s = SUBSAMPLES
             taps = kernel.shape[0]
             margin = (taps - s) // 2
-            xs = (np.arange(-margin, width * s + margin) + 0.5) / s
-            ys = y0 + (np.arange(-margin, rows * s + margin) + 0.5) / s
+            # Anim8or's Scanline samples at the corner of each (sub)pixel, not its centre.
+            xs = np.arange(-margin, width * s + margin) / s
+            ys = y0 + np.arange(-margin, rows * s + margin) / s
             grid = np.stack(np.meshgrid(xs, ys), axis=2).reshape(-1, 2)
             samples = _trace_positions(scene, settings, camera, grid, width, height, rng, chunk)
             # Anim8or filters 8-bit samples and truncates the result.
@@ -767,7 +768,8 @@ def render(scene, settings, camera, width, height, progress=None, band=16, chunk
             elif settings.mode == 'ART':
                 offsets = _pixel_offsets(settings, rng, len(base))
             else:
-                offsets = np.full((len(base), 1, 2), 0.5)
+                # Scanline: the pixel corner. ART without anti-aliasing: the centre.
+                offsets = np.full((len(base), 1, 2), 0.0 if settings.mode == 'SCANLINE' else 0.5)
             xy = (base + offsets).reshape(-1, 2)
             samples = _trace_positions(scene, settings, camera, xy, width, height, rng, chunk)
             mean = samples.reshape(rows * width, -1, 4).mean(axis=1)

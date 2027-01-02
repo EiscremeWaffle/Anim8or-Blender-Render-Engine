@@ -135,3 +135,10 @@ ART follows Anim8or 1.00. **Multi-Jittered** uses the same sample positions as
 Anim8or with **Fast AA off** (Fast AA itself is not reproduced). Bump maps follow
 1.00 in not rotating the tangent with the object, so they look turned on rotated
 objects, as they do there. Anim8or 1.01 renders these differently.
+
+## Anim8or's normals (3.0.0)
+
+Smoothed normals now follow the ones in Anim8or 1.00's OBJ export: faces are
+blended across shared edges up to the mesh's smoothing angle, each corner gets
+the plain average, and a four-sided face is measured at its second or third
+corner, whichever is nearer a right angle. This applies to every render mode.

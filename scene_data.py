@@ -246,7 +246,12 @@ def _vert_format():
 
 
 def _anim8or_face_normals(mesh, positions, loop_vert, loop_start, loop_total):
-    """Anim8or face normals: quads use corners 1-2-3, other polygons the Newell normal."""
+    """Anim8or's face normals, checked against the normals in its OBJ export.
+
+    A quad is measured at its second or third corner in Anim8or's order, whichever has
+    the edges nearer a right angle. The importer reverses the winding, so Anim8or's
+    corners 0, 1, 2, 3 are Blender's 0, 3, 2, 1. Other polygons use the Newell normal.
+    """
     loop_next = np.arange(1, len(loop_vert) + 1)
     loop_next[loop_start + loop_total - 1] = loop_start
     a = positions[loop_vert].astype(np.float64)
@@ -259,8 +264,18 @@ def _anim8or_face_normals(mesh, positions, loop_vert, loop_start, loop_total):
     quads = np.flatnonzero(loop_total == 4)
     if len(quads):
         first = loop_start[quads]
-        p1 = a[first + 1]
-        face_normals[quads] = np.cross(a[first + 2] - p1, a[first + 3] - p1)
+        c0, c1, c2, c3 = a[first], a[first + 3], a[first + 2], a[first + 1]
+
+        def sine(u, v):
+            size = np.linalg.norm(u, axis=1) * np.linalg.norm(v, axis=1)
+            return np.linalg.norm(np.cross(u, v), axis=1) / np.maximum(size, 1e-20)
+
+        second = sine(c1 - c0, c2 - c1) < sine(c2 - c1, c3 - c2)
+        corner = np.where(second[:, None], np.cross(c2 - c1, c3 - c1),
+                          np.cross(c1 - c0, c2 - c0))
+        # Face outwards like the polygon as a whole (concave quads).
+        corner[np.einsum("ij,ij->i", corner, face_normals[quads]) < 0.0] *= -1.0
+        face_normals[quads] = corner
     length = np.linalg.norm(face_normals, axis=1, keepdims=True)
     np.divide(face_normals, length, out=face_normals, where=length > 1e-12)
     return face_normals
@@ -307,8 +322,9 @@ def _anim8or_angle_normals(mesh, loop_vert, smooth_angle, positions=None):
     a, b = a[same], b[same]
     fa, fb = loop_face[a], loop_face[b]
     cos_limit = np.cos(np.radians(min(max(smooth_angle, 0.0), 180.0))) - 1e-6
-    keep = (edge_ok[loop_edge[a]] & face_smooth[fa] & face_smooth[fb] & (fa != fb)
-            & (np.einsum("ij,ij->i", face_normals[fa], face_normals[fb]) >= cos_limit))
+    usable = edge_ok[loop_edge[a]] & face_smooth[fa] & face_smooth[fb] & (fa != fb)
+    keep = np.einsum("ij,ij->i", face_normals[fa], face_normals[fb]) >= cos_limit
+    keep &= usable
     a, b = a[keep], b[keep]
     an, bn = loop_next[a], loop_next[b]
     reversed_ = loop_vert[a] == loop_vert[bn]
@@ -402,7 +418,24 @@ def _source_smooth_angle(obj):
     return None
 
 
-def mesh_arrays(obj):
+def _split_quads_anim8or(mesh, tri_loops):
+    """Split every quad on its first-to-third corner diagonal, as Anim8or does."""
+    tri_poly = np.empty(len(mesh.loop_triangles), np.int32)
+    mesh.loop_triangles.foreach_get("polygon_index", tri_poly)
+    loop_start = np.empty(len(mesh.polygons), np.int32)
+    loop_total = np.empty(len(mesh.polygons), np.int32)
+    mesh.polygons.foreach_get("loop_start", loop_start)
+    mesh.polygons.foreach_get("loop_total", loop_total)
+    rows = np.flatnonzero(loop_total[tri_poly] == 4)
+    if len(rows):
+        rows = rows[np.argsort(tri_poly[rows], kind="stable")].reshape(-1, 2)
+        start = loop_start[tri_poly[rows[:, 0]]]
+        tris = tri_loops.reshape(-1, 3)
+        tris[rows[:, 0]] = start[:, None] + (0, 1, 2)
+        tris[rows[:, 1]] = start[:, None] + (0, 2, 3)
+
+
+def mesh_arrays(obj, offline=False):
     """Triangles of an evaluated object as (positions, normals, uvs, material indices) per corner.
 
     Returns None if the object has no mesh; the arrays are empty if it has no faces.
@@ -431,6 +464,8 @@ def mesh_arrays(obj):
         normals = np.empty(len(me.loops) * 3, np.float32)
         me.corner_normals.foreach_get("vector", normals)
         normals = normals.reshape(-1, 3)
+        if offline:
+            _split_quads_anim8or(me, tri_loops)
         normals = _anim8or_smooth_normals(me, loop_vert, normals, _source_smooth_angle(obj))
         uv_layer = me.uv_layers.active
         if uv_layer is not None:

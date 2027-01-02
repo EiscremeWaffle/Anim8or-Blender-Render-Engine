@@ -119,7 +119,7 @@ def collect(depsgraph, use_default_light):
         if obj.type not in scene_data.GEOMETRY_TYPES or not inst.show_self:
             continue
         if obj.name_full not in meshes:
-            meshes[obj.name_full] = scene_data.mesh_arrays(obj)
+            meshes[obj.name_full] = scene_data.mesh_arrays(obj, offline=True)
         arrays = meshes[obj.name_full]
         if arrays is None or not len(arrays[3]):
             continue
